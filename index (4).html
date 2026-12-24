@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="tr"><head><base href="https://56640397-atari-embeds.googleusercontent.com/embeds/e9f004d2045d8d685e0d30ff495060e5/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.tr.ivEw8aEUM_0.O%2Fd%3D1%2Frs%3DAHpOoo9IjblDcZdGas6dWd2IUf6-NCDPRA%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Arda &amp; Azra: Büyük Aşk Parkuru 💕</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none;
+            overscroll-behavior: none;
+            background: #1e1b4b;
+            font-family: 'Quicksand', sans-serif;
+        }
+        #game-wrapper {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.84);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1.5px solid rgba(255, 255, 255, 0.95);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+        }
+        .glass-dark {
+            background: rgba(15, 23, 42, 0.64);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        }
+        .btn-love {
+            background: linear-gradient(135deg, #fb7185 0%, #e11d48 100%);
+            box-shadow: 0 6px 22px rgba(225, 29, 72, 0.4);
+            transition: transform 0.16s ease, box-shadow 0.16s ease;
+        }
+        .btn-love:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 10px 28px rgba(225, 29, 72, 0.5);
+        }
+        .btn-love:active {
+            transform: translateY(1px) scale(0.96);
+        }
+        /* Her zaman erişilebilir dokunmatik kontrol katmanı */
+        #touchControls {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            padding-left: calc(14px + env(safe-area-inset-left, 0px));
+            padding-right: calc(14px + env(safe-area-inset-right, 0px));
+            padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            pointer-events: none;
+            touch-action: none;
+            z-index: 25;
+        }
+        .touch-btn {
+            pointer-events: auto;
+            touch-action: none;
+            background: rgba(255, 255, 255, 0.30);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 2px solid rgba(255, 255, 255, 0.68);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
+            color: #ffffff;
+            transition: transform 0.08s ease, background 0.08s ease, border-color 0.08s ease;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .touch-btn:active,
+        .touch-btn.active {
+            background: rgba(251, 113, 133, 0.78);
+            border-color: #ffffff;
+            transform: scale(0.92);
+        }
+        .crop-area {
+            touch-action: none;
+            cursor: grab;
+        }
+        .crop-area:active {
+            cursor: grabbing;
+        }
+    </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.pointer-events-auto{pointer-events:auto}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0px}.-right-2{right:-0.5rem}.-top-2\.5{top:-0.625rem}.-top-3\.5{top:-0.875rem}.bottom-0{bottom:0px}.left-0{left:0px}.left-1\/2{left:50%}.left-\[33\%\]{left:33%}.left-\[66\%\]{left:66%}.right-0{right:0px}.top-0{top:0px}.top-24{top:6rem}.z-20{z-index:20}.z-30{z-index:30}.z-40{z-index:40}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-2{margin-bottom:0.5rem}.mb-3{margin-bottom:0.75rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-3{margin-top:0.75rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-6{margin-top:1.5rem}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-16{height:4rem}.h-2\.5{height:0.625rem}.h-20{height:5rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-9{height:2.25rem}.h-full{height:100%}.max-h-\[94vh\]{max-height:94vh}.w-0\.5{width:0.125rem}.w-16{width:4rem}.w-20{width:5rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-full{width:100%}.max-w-2xl{max-width:42rem}.max-w-\[380px\]{max-width:380px}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.flex-1{flex:1 1 0%}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.-translate-y-3{--tw-translate-y:-0.75rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes bounce{0%, 100%{transform:translateY(-25%);animation-timing-function:cubic-bezier(0.8,0,1,1)}50%{transform:none;animation-timing-function:cubic-bezier(0,0,0.2,1)}}.animate-bounce{animation:bounce 1s infinite}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-6{gap:1.5rem}.overflow-hidden{overflow:hidden}.overflow-y-auto{overflow-y:auto}.whitespace-nowrap{white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-\[2rem\]{border-radius:2rem}.rounded-full{border-radius:9999px}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-2{border-width:2px}.border-4{border-width:4px}.border-dashed{border-style:dashed}.border-amber-200{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-amber-300{--tw-border-opacity:1;border-color:rgb(252 211 77 / var(--tw-border-opacity, 1))}.border-rose-200{--tw-border-opacity:1;border-color:rgb(254 205 211 / var(--tw-border-opacity, 1))}.border-rose-300{--tw-border-opacity:1;border-color:rgb(253 164 175 / var(--tw-border-opacity, 1))}.border-rose-400{--tw-border-opacity:1;border-color:rgb(251 113 133 / var(--tw-border-opacity, 1))}.border-stone-300{--tw-border-opacity:1;border-color:rgb(214 211 209 / var(--tw-border-opacity, 1))}.border-stone-600{--tw-border-opacity:1;border-color:rgb(87 83 78 / var(--tw-border-opacity, 1))}.border-stone-700{--tw-border-opacity:1;border-color:rgb(68 64 60 / var(--tw-border-opacity, 1))}.border-white{--tw-border-opacity:1;border-color:rgb(255 255 255 / var(--tw-border-opacity, 1))}.border-white\/30{border-color:rgb(255 255 255 / 0.3)}.bg-amber-50{--tw-bg-opacity:1;background-color:rgb(255 251 235 / var(--tw-bg-opacity, 1))}.bg-emerald-600{--tw-bg-opacity:1;background-color:rgb(5 150 105 / var(--tw-bg-opacity, 1))}.bg-rose-100{--tw-bg-opacity:1;background-color:rgb(255 228 230 / var(--tw-bg-opacity, 1))}.bg-rose-50{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.bg-slate-200{--tw-bg-opacity:1;background-color:rgb(226 232 240 / var(--tw-bg-opacity, 1))}.bg-slate-900\/35{background-color:rgb(15 23 42 / 0.35)}.bg-slate-900\/45{background-color:rgb(15 23 42 / 0.45)}.bg-slate-900\/65{background-color:rgb(15 23 42 / 0.65)}.bg-stone-100{--tw-bg-opacity:1;background-color:rgb(245 245 244 / var(--tw-bg-opacity, 1))}.bg-stone-200{--tw-bg-opacity:1;background-color:rgb(231 229 228 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/25{background-color:rgb(255 255 255 / 0.25)}.bg-white\/60{background-color:rgb(255 255 255 / 0.6)}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-amber-300{--tw-gradient-from:#fcd34d var(--tw-gradient-from-position);--tw-gradient-to:rgb(252 211 77 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-rose-400{--tw-gradient-to:rgb(251 113 133 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #fb7185 var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-fuchsia-400{--tw-gradient-to:#e879f9 var(--tw-gradient-to-position)}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-4{padding:1rem}.p-6{padding:1.5rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.text-center{text-align:center}.text-2xl{font-size:1.5rem;line-height:2rem}.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-5xl{font-size:3rem;line-height:1}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-none{line-height:1}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.tracking-wide{letter-spacing:0.025em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-500{--tw-text-opacity:1;color:rgb(245 158 11 / var(--tw-text-opacity, 1))}.text-amber-600{--tw-text-opacity:1;color:rgb(217 119 6 / var(--tw-text-opacity, 1))}.text-amber-900{--tw-text-opacity:1;color:rgb(120 53 15 / var(--tw-text-opacity, 1))}.text-rose-200{--tw-text-opacity:1;color:rgb(254 205 211 / var(--tw-text-opacity, 1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133 / var(--tw-text-opacity, 1))}.text-rose-500{--tw-text-opacity:1;color:rgb(244 63 94 / var(--tw-text-opacity, 1))}.text-rose-600{--tw-text-opacity:1;color:rgb(225 29 72 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-slate-800{--tw-text-opacity:1;color:rgb(30 41 59 / var(--tw-text-opacity, 1))}.text-stone-700{--tw-text-opacity:1;color:rgb(68 64 60 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.accent-rose-500{accent-color:#f43f5e}.accent-stone-700{accent-color:#44403c}.opacity-0{opacity:0}.shadow-inner{--tw-shadow:inset 0 2px 4px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:inset 0 2px 4px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.backdrop-blur-\[3px\]{--tw-backdrop-blur:blur(3px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-opacity{transition-property:opacity;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.duration-75{transition-duration:75ms}.hover\:bg-amber-100:hover{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-700:hover{--tw-bg-opacity:1;background-color:rgb(4 120 87 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-200:hover{--tw-bg-opacity:1;background-color:rgb(254 205 211 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-50:hover{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-300:hover{--tw-bg-opacity:1;background-color:rgb(203 213 225 / var(--tw-bg-opacity, 1))}.hover\:bg-white\/25:hover{background-color:rgb(255 255 255 / 0.25)}@media (min-width: 640px){.sm\:inline{display:inline}.sm\:flex{display:flex}.sm\:h-10{height:2.5rem}.sm\:h-20{height:5rem}.sm\:h-24{height:6rem}.sm\:w-10{width:2.5rem}.sm\:w-20{width:5rem}.sm\:w-24{width:6rem}.sm\:gap-2{gap:0.5rem}.sm\:gap-2\.5{gap:0.625rem}.sm\:gap-4{gap:1rem}.sm\:p-4{padding:1rem}.sm\:p-6{padding:1.5rem}.sm\:p-8{padding:2rem}.sm\:p-9{padding:2.25rem}.sm\:px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.sm\:py-2{padding-top:0.5rem;padding-bottom:0.5rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}}</style></head>
+<body>
+    <div id="game-wrapper">
+        <!-- Ana Oyun Canvas -->
+        <canvas id="gameCanvas" width="1438" height="758"></canvas>
+
+        <!-- Üst HUD -->
+        <div id="hudLayer" class="absolute top-0 left-0 right-0 p-2.5 sm:p-4 flex flex-col gap-2 pointer-events-none z-20 opacity-0 transition-opacity duration-300" style="padding-top: calc(10px + env(safe-area-inset-top, 0px));">
+            <div class="flex items-center justify-between gap-2">
+                <!-- Sol: Kalp, Süre, Bölüm -->
+                <div class="flex items-center gap-1.5 sm:gap-2.5">
+                    <div class="glass-dark rounded-2xl px-3 py-1.5 flex items-center gap-1.5 text-white">
+                        <span class="text-rose-400 text-base sm:text-lg leading-none">💖</span>
+                        <span id="hudHearts" class="text-sm sm:text-base font-bold">0</span>
+                    </div>
+                    <div class="glass-dark rounded-2xl px-3 py-1.5 flex items-center gap-1.5 text-white">
+                        <span class="text-amber-300 text-sm sm:text-base leading-none">⏱️</span>
+                        <span id="hudTime" class="text-sm sm:text-base font-bold">00:00</span>
+                    </div>
+                    <div id="hudStageBadge" class="hidden sm:flex glass-dark rounded-2xl px-3 py-1.5 items-center gap-1.5 text-rose-200 text-xs font-bold">
+                        <span>🌅</span> <span id="hudStageText">Bölüm 1: Gün Batımı Parkı</span>
+                    </div>
+                </div>
+
+                <!-- Sağ: Yüz Yükle & Ses -->
+                <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                    <button id="hudFaceBtn" type="button" class="glass-dark hover:bg-white/25 rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition">
+                        <span>📸</span> <span class="hidden sm:inline">Yüzler</span>
+                    </button>
+                    <button id="soundBtn" type="button" class="glass-dark hover:bg-white/25 rounded-2xl w-9 h-9 sm:w-10 sm:h-10 text-white flex items-center justify-center cursor-pointer transition text-base" aria-label="Sesi aç/kapat">
+                        <span id="soundIcon">🔊</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- İlerleme Çubuğu -->
+            <div class="w-full max-w-2xl mx-auto px-1">
+                <div class="relative h-2.5 bg-white/25 rounded-full backdrop-blur-sm border border-white/30">
+                    <div class="absolute top-0 bottom-0 left-[33%] w-0.5 bg-white/60"></div>
+                    <div class="absolute top-0 bottom-0 left-[66%] w-0.5 bg-white/60"></div>
+                    <div id="progressFill" class="h-full rounded-full bg-gradient-to-r from-amber-300 via-rose-400 to-fuchsia-400" style="width: 0%;"></div>
+                    <div class="absolute -right-2 -top-2.5 text-base">💝</div>
+                    <div id="progressArda" class="absolute -top-3.5 -translate-x-1/2 w-7 h-7 rounded-full border-2 border-stone-700 bg-stone-200 overflow-hidden shadow-md flex items-center justify-center text-xs transition-all duration-75" style="left: 2%;"><img src="data:image/jpeg;base64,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" class="w-full h-full object-cover" alt="Arda"></div>
+                    <div id="progressAzra" class="absolute -top-3.5 -translate-x-1/2 w-7 h-7 rounded-full border-2 border-rose-400 bg-rose-100 overflow-hidden shadow-md flex items-center justify-center text-xs transition-all duration-75" style="left: 0%;"><img src="data:image/jpeg;base64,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" class="w-full h-full object-cover" alt="Azra"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dokunmatik Kontroller (Her Zaman Görünür & Erişilebilir) -->
+        <div id="touchControls" aria-label="Dokunmatik oyun kontrolleri">
+            <div class="flex items-center gap-3 sm:gap-4 pointer-events-auto">
+                <button id="btnLeft" type="button" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full text-2xl sm:text-3xl font-bold flex items-center justify-center" aria-label="Sola git">◀</button>
+                <button id="btnRight" type="button" class="touch-btn w-16 h-16 sm:w-20 sm:h-20 rounded-full text-2xl sm:text-3xl font-bold flex items-center justify-center" aria-label="Sağa git">▶</button>
+            </div>
+            <div class="pointer-events-auto">
+                <button id="btnJump" type="button" class="touch-btn w-20 h-20 sm:w-24 sm:h-24 rounded-full font-bold flex flex-col items-center justify-center leading-tight" aria-label="Zıpla">
+                    <span class="text-2xl sm:text-3xl leading-none">⬆</span>
+                    <span class="text-[11px] sm:text-xs font-bold tracking-wide">ZIPLA</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Başlangıç Ekranı -->
+        <div id="startOverlay" class="absolute inset-0 flex items-center justify-center p-4 z-30 bg-slate-900/35 backdrop-blur-[3px]">
+            <div class="glass rounded-[2rem] p-6 sm:p-8 max-w-md w-full text-center flex flex-col items-center">
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-600 text-xs font-bold mb-2">
+                    <span>💕</span> 3 Bölümlü Büyük Parkur
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-bold text-slate-800 leading-tight">
+                    Arda <span class="text-rose-500">&amp;</span> Azra:<br>Büyük Aşk Parkuru
+                </h1>
+                <p class="mt-2 text-slate-600 text-xs sm:text-sm font-medium leading-relaxed">
+                    Gün Batımı Parkı'ndan Yıldızlı Şehir Çatıları'na ve Bulutların Üzerine uzanan ~6800px parkur! <strong class="text-rose-500">Azra</strong>'yı sen yönet, <strong>Arda</strong> arkandan sana eşlik etsin.
+                </p>
+
+                <!-- Yüz Önizleme -->
+                <div class="mt-4 flex items-center justify-center gap-6">
+                    <div class="flex flex-col items-center">
+                        <div id="startPreviewArda" class="w-16 h-16 rounded-full border-4 border-stone-600 bg-stone-200 overflow-hidden shadow-md flex items-center justify-center text-3xl"><img src="data:image/jpeg;base64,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" class="w-full h-full object-cover" alt="Arda"></div>
+                        <span class="text-xs font-bold text-stone-700 mt-1">Arda (Otomatik)</span>
+                    </div>
+                    <span class="text-rose-500 text-2xl animate-pulse">❤️</span>
+                    <div class="flex flex-col items-center">
+                        <div id="startPreviewAzra" class="w-16 h-16 rounded-full border-4 border-rose-400 bg-rose-100 overflow-hidden shadow-md flex items-center justify-center text-3xl"><img src="data:image/jpeg;base64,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" class="w-full h-full object-cover" alt="Azra"></div>
+                        <span class="text-xs font-bold text-rose-600 mt-1">Azra (Sen)</span>
+                    </div>
+                </div>
+
+                <div class="mt-5 w-full flex flex-col gap-2.5">
+                    <button id="startFaceBtn" type="button" class="w-full py-3 rounded-2xl bg-amber-50 hover:bg-amber-100 border-2 border-amber-300 text-amber-900 font-bold text-sm transition cursor-pointer flex items-center justify-center gap-2">
+                        <span>📸</span> Fotoğrafı Yükle &amp; Yüzleri Yerleştir
+                    </button>
+                    <button id="startBtn" type="button" class="btn-love w-full py-3.5 rounded-2xl text-white font-bold text-lg cursor-pointer">
+                        Maceraya Başla 💖
+                    </button>
+                </div>
+
+                <div class="mt-3 text-[11px] text-slate-500 font-semibold">
+                    Klavye: A/D veya ←/→ Hareket • Space/W/↑ Zıpla • Dokunmatik: Alttaki Tuşlar
+                </div>
+            </div>
+        </div>
+
+        <!-- Zafer Ekranı -->
+        <div id="victoryOverlay" class="hidden absolute inset-0 flex items-center justify-center p-4 z-30 bg-slate-900/45 backdrop-blur-sm">
+            <div class="glass rounded-[2rem] p-6 sm:p-9 max-w-md w-full text-center flex flex-col items-center">
+                <div class="text-5xl mb-2 animate-bounce">🎉💝🎉</div>
+                <h2 class="text-2xl sm:text-3xl font-bold text-rose-600 leading-tight">
+                    Azra &amp; Arda<br>Sonsuza Dek Birlikte!
+                </h2>
+                <p class="text-sm text-slate-600 font-semibold mt-2">
+                    Tüm engelleri aşıp kalp kemerine ulaştınız! 💕
+                </p>
+
+                <div class="mt-5 w-full grid grid-cols-2 gap-3">
+                    <div class="bg-rose-50 rounded-2xl p-3 border border-rose-200">
+                        <div class="text-[11px] font-bold text-rose-400 uppercase">Toplanan Kalp</div>
+                        <div id="winHearts" class="text-3xl font-bold text-rose-600">0</div>
+                    </div>
+                    <div class="bg-amber-50 rounded-2xl p-3 border border-amber-200">
+                        <div class="text-[11px] font-bold text-amber-500 uppercase">Toplam Süre</div>
+                        <div id="winTime" class="text-3xl font-bold text-amber-600">00:00</div>
+                    </div>
+                </div>
+
+                <button id="playAgainBtn" type="button" class="btn-love mt-6 w-full py-3.5 rounded-2xl text-white font-bold text-lg cursor-pointer">
+                    Tekrar Oyna 💕
+                </button>
+            </div>
+        </div>
+
+        <!-- İnteraktif İkili Yüz Kırpma Modalı -->
+        <div id="faceModal" class="absolute inset-0 flex items-center justify-center p-3 z-40 bg-slate-900/65 backdrop-blur-sm">
+            <div class="glass rounded-[2rem] p-4 sm:p-6 max-w-lg w-full max-h-[94vh] overflow-y-auto flex flex-col">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-lg sm:text-xl font-bold text-slate-800">📸 Fotoğrafı Yükle &amp; Yüzleri Yerleştir</h3>
+                    <button id="closeFaceModalBtn" type="button" class="w-8 h-8 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-600 font-bold cursor-pointer">✕</button>
+                </div>
+
+                <p class="text-xs text-slate-600 mb-3">
+                    Fotoğrafınızı yükleyin, ardından <strong>Arda</strong> (gri daire) ve <strong>Azra</strong> (pembe daire) halkalarını sürükleyip boyutlandırarak yüzlerinizin tam üzerine getirin.
+                </p>
+
+                <label class="w-full py-2.5 px-4 rounded-xl bg-white border-2 border-dashed border-rose-400 hover:bg-rose-50 text-rose-600 font-bold text-sm text-center cursor-pointer transition mb-3 block">
+                    📂 Çift Fotoğrafı Seç
+                    <input type="file" id="dualFileInput" accept="image/*" class="hidden">
+                </label>
+
+                <div class="flex flex-col items-center">
+                    <canvas id="dualCropCanvas" width="380" height="320" class="crop-area w-full max-w-[380px] rounded-2xl bg-slate-200 border-2 border-white shadow-inner"></canvas>
+
+                    <div class="w-full max-w-[380px] mt-3 grid grid-cols-2 gap-3 text-xs font-bold">
+                        <div class="bg-stone-100 rounded-xl p-2 border border-stone-300">
+                            <div class="text-stone-700 mb-1">Arda'nın Daire Boyutu</div>
+                            <input id="ardaRadiusSlider" type="range" min="25" max="110" value="58" class="w-full accent-stone-700">
+                        </div>
+                        <div class="bg-rose-50 rounded-xl p-2 border border-rose-300">
+                            <div class="text-rose-600 mb-1">Azra'nın Daire Boyutu</div>
+                            <input id="azraRadiusSlider" type="range" min="25" max="110" value="52" class="w-full accent-rose-500">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <button id="resetFacesBtn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs cursor-pointer">
+                        Sıfırla
+                    </button>
+                    <button id="downloadEmbeddedBtn" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition">
+                        💾 Yüzler Gömülü Olarak İndir
+                    </button>
+                    <button id="confirmFacesBtn" type="button" class="btn-love flex-1 py-2.5 rounded-xl text-white font-bold text-sm cursor-pointer">
+                        Yüzleri Onayla &amp; Oyuna Koy ✅
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bildirim Bannerı -->
+        <div id="toastBanner" class="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-30 opacity-0 transition-all duration-300 -translate-y-3">
+            <div class="glass rounded-full px-5 py-2 text-rose-600 font-bold text-sm sm:text-base shadow-lg whitespace-nowrap">
+                <span id="toastText">✨ Bölüm 1</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Arda & Azra: Büyük Aşk Parkuru
+         * Tek dosyalı Türkçe HTML5 Canvas platform oyunu (~6800px)
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Referansları
+        const hudLayer = document.getElementById('hudLayer');
+        const hudHearts = document.getElementById('hudHearts');
+        const hudTime = document.getElementById('hudTime');
+        const hudStageBadge = document.getElementById('hudStageBadge');
+        const hudStageText = document.getElementById('hudStageText');
+        const progressFill = document.getElementById('progressFill');
+        const progressArda = document.getElementById('progressArda');
+        const progressAzra = document.getElementById('progressAzra');
+        const startOverlay = document.getElementById('startOverlay');
+        const victoryOverlay = document.getElementById('victoryOverlay');
+        const winHearts = document.getElementById('winHearts');
+        const winTime = document.getElementById('winTime');
+        const startBtn = document.getElementById('startBtn');
+        const startFaceBtn = document.getElementById('startFaceBtn');
+        const hudFaceBtn = document.getElementById('hudFaceBtn');
+        const playAgainBtn = document.getElementById('playAgainBtn');
+        const soundBtn = document.getElementById('soundBtn');
+        const soundIcon = document.getElementById('soundIcon');
+        const toastBanner = document.getElementById('toastBanner');
+        const toastText = document.getElementById('toastText');
+
+        // Yüz Kırpıcı Referansları
+        const faceModal = document.getElementById('faceModal');
+        const closeFaceModalBtn = document.getElementById('closeFaceModalBtn');
+        const dualFileInput = document.getElementById('dualFileInput');
+        const dualCropCanvas = document.getElementById('dualCropCanvas');
+        const dualCropCtx = dualCropCanvas.getContext('2d');
+        const ardaRadiusSlider = document.getElementById('ardaRadiusSlider');
+        const azraRadiusSlider = document.getElementById('azraRadiusSlider');
+        const confirmFacesBtn = document.getElementById('confirmFacesBtn');
+        const resetFacesBtn = document.getElementById('resetFacesBtn');
+        const downloadEmbeddedBtn = document.getElementById('downloadEmbeddedBtn');
+        const startPreviewArda = document.getElementById('startPreviewArda');
+        const startPreviewAzra = document.getElementById('startPreviewAzra');
+
+        // Gömülü yüz verileri (İndirilen index.html dosyasına otomatik yazılır)
+        const EMBEDDED_FACES = {
+            arda: null,
+            azra: null
+        };
+
+        // ============================================================
+        // 1. WEB AUDIO API SES MOTORU
+        // ============================================================
+        let audioCtx = null;
+        let muted = false;
+        try {
+            muted = localStorage.getItem('aa_big_muted') === 'true';
+        } catch (e) {}
+        soundIcon.textContent = muted ? '🔇' : '🔊';
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) audioCtx = new AC();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+        function tone(freq, dur = 0.12, type = 'sine', vol = 0.12, slide = null) {
+            if (muted || !audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                if (slide) osc.frequency.exponentialRampToValueAtTime(slide, audioCtx.currentTime + dur);
+                g.gain.setValueAtTime(vol, audioCtx.currentTime);
+                g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+                osc.connect(g); g.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + dur);
+            } catch (e) {}
+        }
+        function sfxJump(dbl = false) { tone(dbl ? 460 : 300, 0.13, 'triangle', 0.1, dbl ? 760 : 520); }
+        function sfxBounce() { tone(240, 0.22, 'sine', 0.16, 680); }
+        function sfxHeart() { tone(660, 0.1, 'sine', 0.11); setTimeout(() => tone(880, 0.16, 'triangle', 0.1), 55); }
+        function sfxNote() { [523, 659, 784].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.1), i * 65)); }
+        function sfxCheckpoint() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'triangle', 0.12), i * 75)); }
+        function sfxVictory() {
+            [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => setTimeout(() => tone(f, 0.28, 'triangle', 0.13), i * 110));
+        }
+
+        soundBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            muted = !muted;
+            try { localStorage.setItem('aa_big_muted', muted); } catch (err) {}
+            soundIcon.textContent = muted ? '🔇' : '🔊';
+            if (!muted) { initAudio(); sfxHeart(); }
+        });
+
+        let toastTimer = null;
+        function showToast(text) {
+            toastText.textContent = text;
+            toastBanner.classList.remove('opacity-0', '-translate-y-3');
+            toastBanner.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastBanner.classList.add('opacity-0', '-translate-y-3');
+                toastBanner.classList.remove('opacity-100', 'translate-y-0');
+            }, 2400);
+        }
+
+        // ============================================================
+        // 2. İKİLİ YÜZ KIRPICI & GÖMÜLÜ İNDİRME
+        // ============================================================
+        let ardaFaceImg = null;
+        let azraFaceImg = null;
+        let ardaFaceUrl = null;
+        let azraFaceUrl = null;
+
+        let cropImg = null;
+        let cropDrawInfo = { x: 0, y: 0, w: 0, h: 0, scale: 1 };
+        let circles = {
+            arda: { x: 115, y: 165, r: 58 },
+            azra: { x: 265, y: 165, r: 52 }
+        };
+        let dragTarget = null;
+
+        function applyFacePreviews() {
+            if (ardaFaceUrl) {
+                startPreviewArda.innerHTML = `<img src="${ardaFaceUrl}" class="w-full h-full object-cover" alt="Arda">`;
+                progressArda.innerHTML = `<img src="${ardaFaceUrl}" class="w-full h-full object-cover" alt="Arda">`;
+            } else {
+                startPreviewArda.innerHTML = '👦🏻';
+                progressArda.innerHTML = '👦🏻';
+            }
+            if (azraFaceUrl) {
+                startPreviewAzra.innerHTML = `<img src="${azraFaceUrl}" class="w-full h-full object-cover" alt="Azra">`;
+                progressAzra.innerHTML = `<img src="${azraFaceUrl}" class="w-full h-full object-cover" alt="Azra">`;
+            } else {
+                startPreviewAzra.innerHTML = '👧🏻';
+                progressAzra.innerHTML = '👧🏻';
+            }
+        }
+
+        function loadSavedFaces() {
+            let lsArda = null;
+            let lsAzra = null;
+            try {
+                lsArda = localStorage.getItem('aa_big_face_arda');
+                lsAzra = localStorage.getItem('aa_big_face_azra');
+            } catch (e) {}
+
+            const a = EMBEDDED_FACES.arda || lsArda;
+            const z = EMBEDDED_FACES.azra || lsAzra;
+
+            if (a) {
+                ardaFaceUrl = a;
+                const img = new Image();
+                img.onload = () => { ardaFaceImg = img; };
+                img.src = a;
+            } else {
+                ardaFaceUrl = null;
+                ardaFaceImg = null;
+            }
+
+            if (z) {
+                azraFaceUrl = z;
+                const img = new Image();
+                img.onload = () => { azraFaceImg = img; };
+                img.src = z;
+            } else {
+                azraFaceUrl = null;
+                azraFaceImg = null;
+            }
+            applyFacePreviews();
+        }
+
+        function drawDualCropCanvas() {
+            const cw = dualCropCanvas.width;
+            const ch = dualCropCanvas.height;
+            dualCropCtx.clearRect(0, 0, cw, ch);
+            dualCropCtx.fillStyle = '#e2e8f0';
+            dualCropCtx.fillRect(0, 0, cw, ch);
+
+            if (!cropImg) {
+                dualCropCtx.fillStyle = '#64748b';
+                dualCropCtx.font = 'bold 15px Quicksand, sans-serif';
+                dualCropCtx.textAlign = 'center';
+                dualCropCtx.fillText('Yukarıdan çift fotoğrafınızı seçin 📸', cw / 2, ch / 2 - 10);
+                dualCropCtx.font = '12px Quicksand, sans-serif';
+                dualCropCtx.fillText('İki daireyi sürükleyip yüzlerinize oturtun', cw / 2, ch / 2 + 14);
+                return;
+            }
+
+            const scale = Math.min(cw / cropImg.width, ch / cropImg.height);
+            const dw = cropImg.width * scale;
+            const dh = cropImg.height * scale;
+            const dx = (cw - dw) / 2;
+            const dy = (ch - dh) / 2;
+            cropDrawInfo = { x: dx, y: dy, w: dw, h: dh, scale };
+
+            dualCropCtx.drawImage(cropImg, dx, dy, dw, dh);
+            dualCropCtx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+            dualCropCtx.fillRect(0, 0, cw, ch);
+
+            ['arda', 'azra'].forEach((key) => {
+                const c = circles[key];
+                dualCropCtx.save();
+                dualCropCtx.beginPath();
+                dualCropCtx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+                dualCropCtx.clip();
+                dualCropCtx.drawImage(cropImg, dx, dy, dw, dh);
+                dualCropCtx.restore();
+
+                dualCropCtx.beginPath();
+                dualCropCtx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+                dualCropCtx.lineWidth = 3.5;
+                dualCropCtx.strokeStyle = key === 'arda' ? '#d6d3d1' : '#fb7185';
+                dualCropCtx.stroke();
+
+                const label = key === 'arda' ? "Arda'nın Yüzü" : "Azra'nın Yüzü";
+                dualCropCtx.font = 'bold 11px Quicksand, sans-serif';
+                const tw = dualCropCtx.measureText(label).width;
+                const ly = Math.max(16, c.y - c.r - 12);
+                dualCropCtx.fillStyle = key === 'arda' ? '#44403c' : '#e11d48';
+                dualCropCtx.beginPath();
+                dualCropCtx.roundRect(c.x - tw / 2 - 8, ly - 10, tw + 16, 18, 9);
+                dualCropCtx.fill();
+                dualCropCtx.fillStyle = '#fff';
+                dualCropCtx.textAlign = 'center';
+                dualCropCtx.textBaseline = 'middle';
+                dualCropCtx.fillText(label, c.x, ly - 1);
+            });
+        }
+
+        function getCanvasPoint(e) {
+            const rect = dualCropCanvas.getBoundingClientRect();
+            return {
+                x: (e.clientX - rect.left) * (dualCropCanvas.width / rect.width),
+                y: (e.clientY - rect.top) * (dualCropCanvas.height / rect.height)
+            };
+        }
+
+        dualCropCanvas.addEventListener('pointerdown', (e) => {
+            if (!cropImg) return;
+            const pt = getCanvasPoint(e);
+            const distArda = Math.hypot(pt.x - circles.arda.x, pt.y - circles.arda.y);
+            const distAzra = Math.hypot(pt.x - circles.azra.x, pt.y - circles.azra.y);
+            if (distArda <= circles.arda.r + 12 && distArda <= distAzra) dragTarget = 'arda';
+            else if (distAzra <= circles.azra.r + 12) dragTarget = 'azra';
+            if (dragTarget) {
+                try { dualCropCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+            }
+        });
+        dualCropCanvas.addEventListener('pointermove', (e) => {
+            if (!dragTarget) return;
+            const pt = getCanvasPoint(e);
+            circles[dragTarget].x = Math.max(20, Math.min(dualCropCanvas.width - 20, pt.x));
+            circles[dragTarget].y = Math.max(20, Math.min(dualCropCanvas.height - 20, pt.y));
+            drawDualCropCanvas();
+        });
+        dualCropCanvas.addEventListener('pointerup', () => { dragTarget = null; });
+        dualCropCanvas.addEventListener('pointercancel', () => { dragTarget = null; });
+
+        ardaRadiusSlider.addEventListener('input', () => { circles.arda.r = Number(ardaRadiusSlider.value); drawDualCropCanvas(); });
+        azraRadiusSlider.addEventListener('input', () => { circles.azra.r = Number(azraRadiusSlider.value); drawDualCropCanvas(); });
+
+        dualFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    cropImg = img;
+                    circles.arda = { x: dualCropCanvas.width * 0.30, y: dualCropCanvas.height * 0.54, r: 58 };
+                    circles.azra = { x: dualCropCanvas.width * 0.70, y: dualCropCanvas.height * 0.54, r: 52 };
+                    ardaRadiusSlider.value = 58;
+                    azraRadiusSlider.value = 52;
+                    drawDualCropCanvas();
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        function extractCircleFace(circle) {
+            const out = document.createElement('canvas');
+            out.width = 160;
+            out.height = 160;
+            const octx = out.getContext('2d');
+            octx.beginPath();
+            octx.arc(80, 80, 80, 0, Math.PI * 2);
+            octx.clip();
+
+            const srcX = (circle.x - circle.r - cropDrawInfo.x) / cropDrawInfo.scale;
+            const srcY = (circle.y - circle.r - cropDrawInfo.y) / cropDrawInfo.scale;
+            const srcSize = (circle.r * 2) / cropDrawInfo.scale;
+            octx.drawImage(cropImg, srcX, srcY, srcSize, srcSize, 0, 0, 160, 160);
+            return out.toDataURL('image/jpeg', 0.9);
+        }
+
+        confirmFacesBtn.addEventListener('click', () => {
+            if (cropImg) {
+                const ardaUrl = extractCircleFace(circles.arda);
+                const azraUrl = extractCircleFace(circles.azra);
+                try {
+                    localStorage.setItem('aa_big_face_arda', ardaUrl);
+                    localStorage.setItem('aa_big_face_azra', azraUrl);
+                } catch (err) {}
+                EMBEDDED_FACES.arda = ardaUrl;
+                EMBEDDED_FACES.azra = azraUrl;
+                loadSavedFaces();
+                showToast('Yüzleriniz karakterlere eklendi! 💕');
+            }
+            faceModal.classList.add('hidden');
+        });
+
+        function buildEmbeddedHtml(ardaUrl, azraUrl) {
+            const docClone = document.documentElement.cloneNode(true);
+            const scripts = docClone.querySelectorAll('script');
+            const mainScript = scripts[scripts.length - 1];
+            const safeArda = ardaUrl ? JSON.stringify(ardaUrl) : 'null';
+            const safeAzra = azraUrl ? JSON.stringify(azraUrl) : 'null';
+
+            if (mainScript) {
+                mainScript.textContent = mainScript.textContent.replace(
+                    /const EMBEDDED_FACES = \{[\s\S]*?\};/,
+                    `const EMBEDDED_FACES = {\n            arda: ${safeArda},\n            azra: ${safeAzra}\n        };`
+                );
+            }
+            return '<!DOCTYPE html>\n' + docClone.outerHTML;
+        }
+
+        downloadEmbeddedBtn.addEventListener('click', () => {
+            try {
+                const ardaUrl = cropImg ? extractCircleFace(circles.arda) : (EMBEDDED_FACES.arda || ardaFaceUrl);
+                const azraUrl = cropImg ? extractCircleFace(circles.azra) : (EMBEDDED_FACES.azra || azraFaceUrl);
+
+                if (!ardaUrl || !azraUrl) {
+                    showToast('Önce fotoğraf yükleyip yüzleri yerleştirin 📸');
+                    return;
+                }
+
+                try {
+                    localStorage.setItem('aa_big_face_arda', ardaUrl);
+                    localStorage.setItem('aa_big_face_azra', azraUrl);
+                } catch (err) {}
+                EMBEDDED_FACES.arda = ardaUrl;
+                EMBEDDED_FACES.azra = azraUrl;
+                loadSavedFaces();
+
+                const htmlContent = buildEmbeddedHtml(ardaUrl, azraUrl);
+                const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'index.html';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast('index.html yüzler gömülü indirildi! 🎉');
+            } catch (err) {
+                showToast('İndirme sırasında bir hata oluştu');
+            }
+        });
+
+        resetFacesBtn.addEventListener('click', () => {
+            try {
+                localStorage.removeItem('aa_big_face_arda');
+                localStorage.removeItem('aa_big_face_azra');
+            } catch (err) {}
+            EMBEDDED_FACES.arda = null;
+            EMBEDDED_FACES.azra = null;
+            loadSavedFaces();
+            showToast('Çizgi film yüzlerine dönüldü');
+        });
+
+        function openFaceModal() { faceModal.classList.remove('hidden'); drawDualCropCanvas(); }
+        startFaceBtn.addEventListener('click', openFaceModal);
+        hudFaceBtn.addEventListener('click', openFaceModal);
+        closeFaceModalBtn.addEventListener('click', () => faceModal.classList.add('hidden'));
+
+        // ============================================================
+        // 3. BÖLÜM TASARIMI (~6800px UZUN, 3 TEMA)
+        // ============================================================
+        const STAGE_2_X = 2250;
+        const STAGE_3_X = 4500;
+        const FINISH_X = 6600;
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        let gameState = 'MENU';
+        let cameraX = 0;
+        let startTimeMs = 0;
+        let elapsedSeconds = 0;
+        let heartsCollected = 0;
+        let currentStage = 1;
+        let lastTs = 0;
+        let animTime = 0;
+
+        let platforms = [];
+        let trampolines = [];
+        let collectibles = [];
+        let checkpoints = [];
+        let particles = [];
+        let fireworks = [];
+        let stars = [];
+        let cityBuildings = [];
+
+        let respawnPoint = { x: 160, y: 380 };
+
+        const keys = { left: false, right: false };
+        let jumpBufferTimer = 0;
+
+        function createChar(name, x, y) {
+            return {
+                name, x, y, vx: 0, vy: 0, w: 32, h: 66,
+                facing: 1, grounded: false, jumpsLeft: 2,
+                coyoteTimer: 0, runPhase: 0
+            };
+        }
+        let azra = createChar('Azra', 160, 380);
+        let arda = createChar('Arda', 75, 380);
+
+        const ARDA_QUOTES = [
+            "Arkanızdayım sevgilim! 💕",
+            "Süper gidiyorsun Azra!",
+            "Ben hep buradayım! ❤️",
+            "Harikasın sevgilim!",
+            "Seninle her yol güzel ✨",
+            "Bravo canım!",
+            "Hiç düşme, tutarım seni!"
+        ];
+        let ardaSpeech = { text: "Arkanızdayım sevgilim! 💕", timer: 180 };
+        let ardaSpeechCooldown = 260;
+
+        function buildDecor() {
+            stars = [];
+            for (let i = 0; i < 120; i++) {
+                stars.push({ x: Math.random() * 1400, y: Math.random() * 420, s: 1 + Math.random() * 2.2, p: Math.random() * 6 });
+            }
+            cityBuildings = [];
+            for (let x = 0; x < 3000; x += 65 + Math.random() * 55) {
+                cityBuildings.push({
+                    x, w: 50 + Math.random() * 55, h: 90 + Math.random() * 170
+                });
+            }
+        }
+
+        function buildLevel() {
+            platforms = [];
+            trampolines = [];
+            collectibles = [];
+            checkpoints = [];
+            particles = [];
+            fireworks = [];
+
+            const addP = (x, y, w, h, kind, opts = {}) => {
+                platforms.push({ x, y, w, h, kind, baseX: x, baseY: y, dx: 0, dy: 0, ...opts });
+            };
+            const addHeartsRow = (startX, y, count, step = 42, arc = 0) => {
+                for (let i = 0; i < count; i++) {
+                    const offsetY = arc ? -Math.sin((i / (count - 1 || 1)) * Math.PI) * arc : 0;
+                    collectibles.push({ x: startX + i * step, y: y + offsetY, type: 'heart', collected: false, phase: i * 0.5 });
+                }
+            };
+            const addNote = (x, y, msg) => {
+                collectibles.push({ x, y, type: 'note', msg, collected: false, phase: Math.random() * 6 });
+            };
+
+            // Bölüm 1: Gün Batımı Parkı
+            checkpoints.push({ x: 80, y: 460, label: 'Başlangıç', reached: true });
+            addP(-80, 460, 480, 180, 'grass');
+            addHeartsRow(220, 415, 3, 45);
+
+            addP(490, 430, 130, 32, 'stone');
+            addP(700, 390, 130, 32, 'stone');
+            addHeartsRow(515, 380, 2, 50);
+            addHeartsRow(725, 340, 2, 50);
+
+            addP(920, 450, 320, 190, 'grass');
+            trampolines.push({ x: 1120, y: 432, w: 58, h: 18, compress: 0 });
+            addHeartsRow(1125, 300, 3, 38, 55);
+
+            addP(1270, 280, 210, 32, 'stone');
+            addNote(1375, 225, "💌 İlk gülüşün gibi sıcak...");
+            addHeartsRow(1300, 235, 3, 45);
+
+            addP(1560, 370, 150, 32, 'stone');
+            addP(1790, 430, 200, 190, 'grass');
+            trampolines.push({ x: 1900, y: 412, w: 58, h: 18, compress: 0 });
+            addHeartsRow(1830, 380, 2, 40);
+
+            addP(2080, 390, 360, 220, 'roof');
+            checkpoints.push({ x: 2220, y: 390, label: 'Bölüm 2: Yıldızlı Şehir Çatıları', reached: false });
+            addNote(2160, 330, "💌 Yıldızlar kadar güzelsin!");
+
+            // Bölüm 2: Yıldızlı Şehir Çatıları
+            addP(2530, 370, 140, 26, 'moving', { moveAxis: 'x', range: 95, speed: 0.025, phase: 0 });
+            addHeartsRow(2550, 315, 3, 45);
+
+            addP(2840, 350, 230, 280, 'roof');
+            addHeartsRow(2890, 305, 3, 48);
+
+            addP(3160, 340, 130, 26, 'moving', { moveAxis: 'y', range: 85, speed: 0.03, phase: 1.2 });
+
+            addP(3380, 280, 260, 350, 'roof');
+            addHeartsRow(3420, 230, 4, 48, 28);
+            addNote(3510, 200, "💌 Şehir uyurken biz hep hayal kuralım");
+
+            addP(3750, 400, 180, 240, 'roof');
+            trampolines.push({ x: 3840, y: 382, w: 58, h: 18, compress: 0 });
+            addHeartsRow(3910, 250, 3, 45, 50);
+
+            addP(4040, 300, 145, 26, 'moving', { moveAxis: 'x', range: 85, speed: 0.032, phase: 2.1 });
+            addHeartsRow(4070, 245, 2, 50);
+
+            addP(4350, 360, 340, 260, 'cloud');
+            checkpoints.push({ x: 4480, y: 360, label: 'Bölüm 3: Bulutların Üzerinde', reached: false });
+            addNote(4420, 295, "💌 Son bölüm! Kalp kemeri yakında!");
+
+            // Bölüm 3: Bulutların Üzerinde
+            addP(4790, 330, 155, 34, 'cloud');
+            addHeartsRow(4820, 275, 3, 42);
+
+            addP(5040, 290, 145, 34, 'cloud');
+            trampolines.push({ x: 5090, y: 272, w: 56, h: 18, compress: 0 });
+            addHeartsRow(5150, 150, 4, 42, 48);
+
+            addP(5340, 250, 180, 34, 'cloud');
+            addNote(5430, 185, "💌 İyi ki varsın sevgilim!");
+
+            addP(5620, 310, 135, 30, 'moving', { moveAxis: 'y', range: 70, speed: 0.035, phase: 0.5 });
+            addHeartsRow(5645, 240, 2, 45);
+
+            addP(5870, 290, 150, 34, 'cloud');
+            addP(6110, 330, 140, 30, 'moving', { moveAxis: 'x', range: 70, speed: 0.035, phase: 1.8 });
+            addHeartsRow(6135, 265, 3, 42);
+
+            addP(6420, 350, 460, 260, 'cloud');
+            addHeartsRow(6470, 300, 3, 42);
+        }
+
+        function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resize);
+
+        function spawnParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const s = 1.5 + Math.random() * 4;
+                particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, size: 3 + Math.random() * 4, life: 1, color });
+            }
+        }
+        function spawnFirework() {
+            const fx = cameraX + 100 + Math.random() * Math.max(120, width - 200);
+            const fy = 80 + Math.random() * (height * 0.45);
+            const hue = Math.floor(Math.random() * 360);
+            for (let i = 0; i < 24; i++) {
+                const a = (Math.PI * 2 * i) / 24;
+                const s = 2 + Math.random() * 4.2;
+                fireworks.push({ x: fx, y: fy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, color: `hsl(${hue}, 95%, 68%)` });
+            }
+        }
+
+        function startGame() {
+            initAudio();
+            buildLevel();
+            respawnPoint = { x: 160, y: 380 };
+            azra = createChar('Azra', 160, 380);
+            arda = createChar('Arda', 75, 380);
+            cameraX = 0;
+            heartsCollected = 0;
+            elapsedSeconds = 0;
+            currentStage = 1;
+            startTimeMs = performance.now();
+            hudHearts.textContent = '0';
+            hudTime.textContent = '00:00';
+            gameState = 'PLAYING';
+            startOverlay.classList.add('hidden');
+            victoryOverlay.classList.add('hidden');
+            hudLayer.style.opacity = '1';
+            resize();
+            showToast('🌅 Bölüm 1: Gün Batımı Parkı');
+        }
+
+        function respawnAzra() {
+            azra.x = respawnPoint.x;
+            azra.y = respawnPoint.y - 25;
+            azra.vx = 0; azra.vy = 0; azra.jumpsLeft = 2;
+            arda.x = Math.max(10, respawnPoint.x - 85);
+            arda.y = respawnPoint.y - 25;
+            arda.vx = 0; arda.vy = 0;
+            showToast('💕 Kontrol noktasından devam!');
+            spawnParticles(azra.x + 16, azra.y + 30, '#fb7185', 14);
+        }
+
+        function triggerJump() {
+            if (gameState === 'MENU') startGame();
+            else if (gameState === 'PLAYING') jumpBufferTimer = 8;
+        }
+
+        // Klavye Kontrolleri
+        window.addEventListener('keydown', (e) => {
+            if (!faceModal.classList.contains('hidden')) return;
+            if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
+            if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
+            if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) {
+                e.preventDefault();
+                if (!e.repeat) triggerJump();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = false;
+            if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = false;
+        });
+
+        // Çoklu Dokunmatik / Pointer Kontrolleri
+        const activePointers = { left: new Set(), right: new Set() };
+        function bindHoldButton(el, dir) {
+            const set = activePointers[dir];
+            const updateDir = () => { keys[dir] = set.size > 0; el.classList.toggle('active', set.size > 0); };
+
+            el.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                initAudio();
+                set.add(e.pointerId);
+                try { el.setPointerCapture(e.pointerId); } catch (err) {}
+                updateDir();
+            });
+            const release = (e) => {
+                e.preventDefault();
+                set.delete(e.pointerId);
+                updateDir();
+            };
+            el.addEventListener('pointerup', release);
+            el.addEventListener('pointercancel', release);
+            el.addEventListener('lostpointercapture', release);
+        }
+        bindHoldButton(document.getElementById('btnLeft'), 'left');
+        bindHoldButton(document.getElementById('btnRight'), 'right');
+
+        const btnJump = document.getElementById('btnJump');
+        btnJump.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            initAudio();
+            btnJump.classList.add('active');
+            triggerJump();
+        });
+        const releaseJump = (e) => {
+            e.preventDefault();
+            btnJump.classList.remove('active');
+        };
+        btnJump.addEventListener('pointerup', releaseJump);
+        btnJump.addEventListener('pointercancel', releaseJump);
+        btnJump.addEventListener('lostpointercapture', releaseJump);
+
+        startBtn.addEventListener('click', startGame);
+        playAgainBtn.addEventListener('click', startGame);
+
+        // ============================================================
+        // 4. GÜNCELLEME DÖNGÜSÜ
+        // ============================================================
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60).toString().padStart(2, '0');
+            const s = Math.floor(sec % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function update(dt) {
+            const factor = Math.min(dt / 16.666, 2.1);
+            animTime += factor;
+
+            for (const p of platforms) {
+                if (p.kind === 'moving') {
+                    const prevX = p.x, prevY = p.y;
+                    if (p.moveAxis === 'x') p.x = p.baseX + Math.sin(animTime * p.speed + p.phase) * p.range;
+                    else p.y = p.baseY + Math.sin(animTime * p.speed + p.phase) * p.range;
+                    p.dx = p.x - prevX;
+                    p.dy = p.y - prevY;
+                } else { p.dx = 0; p.dy = 0; }
+            }
+
+            if (gameState === 'VICTORY') {
+                if (Math.random() < 0.08) spawnFirework();
+                for (let i = fireworks.length - 1; i >= 0; i--) {
+                    const f = fireworks[i];
+                    f.x += f.vx * factor; f.y += f.vy * factor; f.vy += 0.06 * factor;
+                    f.life -= 0.018 * factor;
+                    if (f.life <= 0) fireworks.splice(i, 1);
+                }
+                return;
+            }
+            if (gameState !== 'PLAYING') {
+                azra.runPhase += 0.1 * factor;
+                arda.runPhase += 0.1 * factor;
+                return;
+            }
+
+            elapsedSeconds = (performance.now() - startTimeMs) / 1000;
+            hudTime.textContent = formatTime(elapsedSeconds);
+
+            // Azra hareketi (önde, oyuncu kontrollü)
+            const moveSpeed = 5.4;
+            if (keys.left && !keys.right) { azra.vx = -moveSpeed; azra.facing = -1; }
+            else if (keys.right && !keys.left) { azra.vx = moveSpeed; azra.facing = 1; }
+            else { azra.vx *= 0.78; if (Math.abs(azra.vx) < 0.1) azra.vx = 0; }
+
+            if (azra.grounded) azra.coyoteTimer = 8;
+            else azra.coyoteTimer = Math.max(0, azra.coyoteTimer - factor);
+            if (jumpBufferTimer > 0) jumpBufferTimer -= factor;
+
+            if (jumpBufferTimer > 0 && (azra.coyoteTimer > 0 || azra.jumpsLeft > 0)) {
+                const isDouble = azra.coyoteTimer <= 0;
+                azra.vy = isDouble ? -11.4 : -12.6;
+                azra.grounded = false;
+                azra.coyoteTimer = 0;
+                azra.jumpsLeft = isDouble ? 0 : 1;
+                jumpBufferTimer = 0;
+                sfxJump(isDouble);
+                spawnParticles(azra.x + azra.w / 2, azra.y + azra.h, '#fbcfe8', 6);
+            }
+
+            applyPhysics(azra, factor);
+            if (azra.y > 760) respawnAzra();
+
+            // Arda AI (Azra'nın arkasından/solundan takip eder)
+            const targetArdaX = Math.max(10, azra.x - 90);
+            const diffX = targetArdaX - arda.x;
+            if (Math.abs(diffX) > 14) {
+                arda.vx = Math.max(-5.5, Math.min(5.8, diffX * 0.095));
+                arda.facing = arda.vx >= 0 ? 1 : -1;
+            } else {
+                arda.vx *= 0.78;
+                arda.facing = azra.facing;
+            }
+            if (arda.grounded && arda.facing === 1) {
+                const onP = platforms.find(p => arda.x + 16 >= p.x && arda.x + 16 <= p.x + p.w && Math.abs(arda.y + arda.h - p.y) < 16);
+                if (onP && (onP.x + onP.w) - (arda.x + arda.w) < 34) {
+                    arda.vy = -12.8; arda.grounded = false;
+                }
+            }
+            applyPhysics(arda, factor);
+            if (arda.y > 720) { arda.x = Math.max(10, azra.x - 85); arda.y = azra.y - 60; arda.vy = -4; }
+
+            if (ardaSpeech.timer > 0) ardaSpeech.timer -= factor;
+            else {
+                ardaSpeechCooldown -= factor;
+                if (ardaSpeechCooldown <= 0) {
+                    ardaSpeech.text = ARDA_QUOTES[Math.floor(Math.random() * ARDA_QUOTES.length)];
+                    ardaSpeech.timer = 165;
+                    ardaSpeechCooldown = 260 + Math.random() * 140;
+                }
+            }
+
+            for (const t of trampolines) {
+                if (t.compress > 0) t.compress = Math.max(0, t.compress - 0.1 * factor);
+                [azra, arda].forEach((c) => {
+                    if (c.vy >= 0 && c.x + c.w > t.x && c.x < t.x + t.w && c.y + c.h >= t.y - 4 && c.y + c.h <= t.y + 22) {
+                        c.vy = -17.2; c.grounded = false; c.jumpsLeft = 1;
+                        t.compress = 1;
+                        if (c === azra) { sfxBounce(); spawnParticles(t.x + t.w / 2, t.y, '#fde047', 10); }
+                    }
+                });
+            }
+
+            for (const col of collectibles) {
+                if (col.collected) continue;
+                const d = Math.hypot((azra.x + azra.w / 2) - col.x, (azra.y + azra.h / 2) - col.y);
+                if (d < 40) {
+                    col.collected = true;
+                    if (col.type === 'heart') {
+                        heartsCollected++; hudHearts.textContent = heartsCollected;
+                        sfxHeart(); spawnParticles(col.x, col.y, '#f43f5e', 9);
+                    } else {
+                        heartsCollected += 3; hudHearts.textContent = heartsCollected;
+                        sfxNote(); spawnParticles(col.x, col.y, '#fde047', 16);
+                        showToast(col.msg);
+                    }
+                }
+            }
+
+            for (const cp of checkpoints) {
+                if (!cp.reached && azra.x + 20 >= cp.x) {
+                    cp.reached = true;
+                    respawnPoint = { x: cp.x, y: cp.y - 70 };
+                    sfxCheckpoint();
+                    spawnParticles(cp.x, cp.y - 40, '#f43f5e', 18);
+                    showToast(`🚩 ${cp.label}`);
+                }
+            }
+
+            const newStage = azra.x >= STAGE_3_X ? 3 : (azra.x >= STAGE_2_X ? 2 : 1);
+            if (newStage !== currentStage) {
+                currentStage = newStage;
+                hudStageText.textContent = newStage === 2 ? 'Bölüm 2: Yıldızlı Şehir' : 'Bölüm 3: Bulutların Üzerinde';
+            }
+
+            const targetCamX = Math.max(0, Math.min(FINISH_X + 260 - width, azra.x - width * 0.42));
+            cameraX += (targetCamX - cameraX) * 0.1 * factor;
+
+            const pctAzra = Math.max(0, Math.min(100, (azra.x / FINISH_X) * 100));
+            const pctArda = Math.max(0, Math.min(100, (arda.x / FINISH_X) * 100));
+            progressFill.style.width = `${pctAzra}%`;
+            progressAzra.style.left = `${pctAzra}%`;
+            progressArda.style.left = `${pctArda}%`;
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * factor; p.y += p.vy * factor; p.vy += 0.12 * factor;
+                p.life -= 0.03 * factor;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            if (azra.x >= FINISH_X) {
+                gameState = 'VICTORY';
+                sfxVictory();
+                winHearts.textContent = heartsCollected;
+                winTime.textContent = formatTime(elapsedSeconds);
+                victoryOverlay.classList.remove('hidden');
+                for (let i = 0; i < 4; i++) spawnFirework();
+            }
+        }
+
+        function applyPhysics(c, factor) {
+            const prevBottom = c.y + c.h;
+            c.vy += 0.58 * factor;
+            c.x += c.vx * factor;
+            c.y += c.vy * factor;
+            c.x = Math.max(10, Math.min(FINISH_X + 180, c.x));
+            c.grounded = false;
+
+            for (const p of platforms) {
+                if (c.x + c.w - 4 > p.x && c.x + 4 < p.x + p.w) {
+                    if (c.vy >= 0 && prevBottom <= p.y + 14 && c.y + c.h >= p.y) {
+                        c.y = p.y - c.h;
+                        c.vy = 0;
+                        c.grounded = true;
+                        c.jumpsLeft = 2;
+                        c.x += p.dx || 0;
+                        break;
+                    }
+                }
+            }
+            if (c.grounded && Math.abs(c.vx) > 0.4) c.runPhase += 0.22 * factor;
+        }
+
+        // ============================================================
+        // 5. ÇİZİM DÖNGÜSÜ
+        // ============================================================
+        function lerpColor(a, b, t) {
+            const ar = a[0], ag = a[1], ab = a[2];
+            return `rgb(${Math.round(ar + (b[0] - ar) * t)}, ${Math.round(ag + (b[1] - ag) * t)}, ${Math.round(ab + (b[2] - ab) * t)})`;
+        }
+
+        function drawSky() {
+            const prog = Math.max(0, Math.min(1, cameraX / Math.max(1, FINISH_X - width * 0.5)));
+            let top, bot;
+            if (prog < 0.5) {
+                const t = prog / 0.5;
+                top = lerpColor([251, 146, 60], [67, 56, 202], t);
+                bot = lerpColor([254, 215, 170], [192, 132, 252], t);
+            } else {
+                const t = (prog - 0.5) / 0.5;
+                top = lerpColor([67, 56, 202], [49, 46, 129], t);
+                bot = lerpColor([192, 132, 252], [244, 114, 182], t);
+            }
+            const g = ctx.createLinearGradient(0, 0, 0, height);
+            g.addColorStop(0, top); g.addColorStop(1, bot);
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, width, height);
+
+            const starAlpha = Math.max(0, Math.min(1, (prog - 0.25) * 1.8));
+            if (starAlpha > 0) {
+                for (const s of stars) {
+                    const tw = 0.5 + 0.5 * Math.sin(animTime * 0.05 + s.p);
+                    ctx.fillStyle = `rgba(255,255,255,${starAlpha * tw})`;
+                    ctx.beginPath();
+                    ctx.arc((s.x - cameraX * 0.12 + 1400) % 1400, s.y, s.s, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            const cityAlpha = Math.max(0, 1 - Math.abs(prog - 0.52) * 2.8);
+            if (cityAlpha > 0) {
+                ctx.save();
+                ctx.globalAlpha = cityAlpha * 0.48;
+                ctx.fillStyle = '#1e1b4b';
+                for (const b of cityBuildings) {
+                    const bx = b.x - cameraX * 0.25;
+                    if (bx + b.w < 0 || bx > width) continue;
+                    ctx.fillRect(bx, height - b.h, b.w, b.h);
+                }
+                ctx.restore();
+            }
+        }
+
+        function drawHeart(x, y, s, color) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(0, s * 0.35);
+            ctx.bezierCurveTo(-s, -s * 0.3, -s * 0.6, -s, 0, -s * 0.35);
+            ctx.bezierCurveTo(s * 0.6, -s, s, -s * 0.3, 0, s * 0.35);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawCharacter(c, isAzra) {
+            const cx = c.x + c.w / 2;
+            const footY = c.y + c.h;
+            const leg = c.grounded ? Math.sin(c.runPhase) * 8 : 5;
+
+            ctx.save();
+            ctx.translate(cx, footY);
+
+            ctx.strokeStyle = isAzra ? '#57534e' : '#292524';
+            ctx.lineWidth = 6; ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-5, -18); ctx.lineTo(-5 + leg, -2);
+            ctx.moveTo(5, -18); ctx.lineTo(5 - leg, -2);
+            ctx.stroke();
+
+            ctx.fillStyle = isAzra ? '#f5f0e6' : '#44403c';
+            ctx.beginPath();
+            ctx.roundRect(-14, -44, 28, 30, 8);
+            ctx.fill();
+            ctx.fillStyle = '#6d4c41';
+            ctx.beginPath();
+            ctx.roundRect(-6, -42, 12, 18, 4);
+            ctx.fill();
+
+            const headR = 21;
+            const headY = -62;
+            const img = isAzra ? azraFaceImg : ardaFaceImg;
+
+            ctx.save();
+            ctx.translate(0, headY);
+            if (c.facing === -1) ctx.scale(-1, 1);
+
+            ctx.beginPath();
+            ctx.arc(0, 0, headR, 0, Math.PI * 2);
+            ctx.fillStyle = isAzra ? '#ffe4e6' : '#e7e5e4';
+            ctx.fill();
+
+            if (img) {
+                ctx.save();
+                ctx.clip();
+                ctx.drawImage(img, -headR, -headR, headR * 2, headR * 2);
+                ctx.restore();
+            } else {
+                ctx.fillStyle = '#fcd5ce';
+                ctx.fill();
+                ctx.fillStyle = isAzra ? '#5c3a21' : '#1c1917';
+                ctx.beginPath();
+                ctx.arc(0, -5, headR, Math.PI, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#1e293b';
+                ctx.beginPath(); ctx.arc(5, 1, 2.6, 0, Math.PI * 2); ctx.fill();
+                if (isAzra) {
+                    ctx.strokeStyle = '#eab308'; ctx.lineWidth = 2.2;
+                    ctx.beginPath(); ctx.arc(-10, 6, 4.5, 0, Math.PI * 2); ctx.stroke();
+                }
+            }
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = isAzra ? '#fb7185' : '#a8a29e';
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.font = 'bold 12px Quicksand, sans-serif';
+            const tw = ctx.measureText(c.name).width;
+            ctx.fillStyle = isAzra ? 'rgba(225,29,72,0.9)' : 'rgba(68,64,60,0.9)';
+            ctx.beginPath(); ctx.roundRect(-tw / 2 - 7, -104, tw + 14, 18, 9); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(c.name, 0, -95);
+
+            if (!isAzra && ardaSpeech.timer > 0 && gameState === 'PLAYING') {
+                ctx.font = 'bold 12px Quicksand, sans-serif';
+                const sw = ctx.measureText(ardaSpeech.text).width;
+                ctx.fillStyle = 'rgba(255,255,255,0.95)';
+                ctx.beginPath(); ctx.roundRect(-sw / 2 - 11, -138, sw + 22, 26, 13); ctx.fill();
+                ctx.fillStyle = '#e11d48';
+                ctx.fillText(ardaSpeech.text, 0, -125);
+            }
+            ctx.restore();
+        }
+
+        function draw() {
+            drawSky();
+
+            ctx.save();
+            const camY = Math.max(-40, Math.min(80, (height - 620) * 0.5));
+            ctx.translate(-cameraX, camY);
+
+            for (const p of platforms) {
+                if (p.x + p.w < cameraX - 80 || p.x > cameraX + width + 80) continue;
+                if (p.kind === 'grass') {
+                    ctx.fillStyle = '#78350f'; ctx.fillRect(p.x, p.y, p.w, p.h);
+                    ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, 16, [8, 8, 0, 0]); ctx.fill();
+                } else if (p.kind === 'stone') {
+                    ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 8); ctx.fill();
+                    ctx.fillStyle = '#94a3b8'; ctx.fillRect(p.x, p.y + p.h - 6, p.w, 6);
+                } else if (p.kind === 'roof') {
+                    ctx.fillStyle = '#334155'; ctx.fillRect(p.x, p.y, p.w, p.h);
+                    ctx.fillStyle = '#f43f5e'; ctx.fillRect(p.x, p.y, p.w, 8);
+                } else if (p.kind === 'moving') {
+                    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 10); ctx.fill();
+                    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.stroke();
+                } else {
+                    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 18); ctx.fill();
+                }
+            }
+
+            for (const t of trampolines) {
+                const press = t.compress * 6;
+                ctx.fillStyle = '#e11d48';
+                ctx.beginPath(); ctx.roundRect(t.x, t.y + press, t.w, t.h - press, 6); ctx.fill();
+                ctx.fillStyle = '#fde047';
+                ctx.fillRect(t.x + 6, t.y + press, t.w - 12, 4);
+            }
+
+            for (const cp of checkpoints) {
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.moveTo(cp.x, cp.y); ctx.lineTo(cp.x, cp.y - 60); ctx.stroke();
+                drawHeart(cp.x + 12, cp.y - 48, 12, cp.reached ? '#f43f5e' : '#cbd5e1');
+            }
+
+            ctx.save();
+            ctx.translate(FINISH_X + 60, 350);
+            ctx.strokeStyle = '#fda4af'; ctx.lineWidth = 14;
+            ctx.beginPath(); ctx.arc(0, 0, 75, Math.PI, 0); ctx.stroke();
+            drawHeart(0, -82, 26, '#f43f5e');
+            ctx.font = 'bold 14px Quicksand, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+            ctx.fillText('BİTİŞ', 0, -40);
+            ctx.restore();
+
+            for (const col of collectibles) {
+                if (col.collected) continue;
+                const fy = col.y + Math.sin(animTime * 0.08 + col.phase) * 5;
+                if (col.type === 'heart') drawHeart(col.x, fy, 14, '#f43f5e');
+                else {
+                    ctx.fillStyle = '#fef08a';
+                    ctx.beginPath(); ctx.roundRect(col.x - 14, fy - 10, 28, 20, 4); ctx.fill();
+                    drawHeart(col.x, fy, 6, '#e11d48');
+                }
+            }
+
+            // Arda (arkada) önce, Azra (önde) sonra çizilir
+            drawCharacter(arda, false);
+            drawCharacter(azra, true);
+
+            for (const p of particles) {
+                ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color;
+                ctx.beginPath(); ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2); ctx.fill();
+            }
+            for (const f of fireworks) {
+                ctx.globalAlpha = Math.max(0, f.life); ctx.fillStyle = f.color;
+                ctx.beginPath(); ctx.arc(f.x, f.y, 4 * f.life, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+            ctx.restore();
+        }
+
+        function loop(ts) {
+            if (!lastTs) lastTs = ts;
+            const dt = ts - lastTs; lastTs = ts;
+            update(dt);
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        window.onload = () => {
+            loadSavedFaces();
+            buildDecor();
+            buildLevel();
+            resize();
+            requestAnimationFrame(loop);
+        };
+    </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
